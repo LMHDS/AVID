@@ -53,9 +53,11 @@ def load_manifest(manifest_path):
     return speaker_to_segments
 
 
-def split_speakers(speaker_to_segments, train_ratio=0.7, val_ratio=0.15):
+def split_speakers(speaker_to_segments, train_ratio=0.70, val_ratio=0.10):
     """
     划分 speakers 到 train/val/test
+
+    默认划分: 70 train, 10 val, 20 test (对于100 speakers)
 
     Returns:
         train_speakers, val_speakers, test_speakers
@@ -186,8 +188,8 @@ def save_pairs(pairs, output_path):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--pos-pairs', type=int, default=50,
-                        help='Positive pairs per speaker')
+    parser.add_argument('--pos-pairs', type=int, default=10,
+                        help='Positive pairs per speaker (default: 10 for balanced dataset)')
     parser.add_argument('--neg-ratio', type=int, default=1,
                         help='Negative/Positive ratio')
     args = parser.parse_args()

@@ -94,7 +94,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--num-frames', type=int, default=FACE_NUM_FRAMES,
                         help='Number of frames to sample per video')
-    parser.add_argument('--data-root', type=str, default='/root/autodl-tmp/vox2_preprocessed',
+    parser.add_argument('--data-root', type=str, default='/root/autodl-tmp/vox2_preprocessed_100',
                         help='Data root directory')
     parser.add_argument('--output-dir', type=str, default=FACE_EMB_DIR,
                         help='Output directory for embeddings')

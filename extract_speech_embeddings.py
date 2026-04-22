@@ -54,9 +54,9 @@ def extract_speech_embedding(audio_path, model, data_root):
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('--model', type=str, default=SPEECH_MODEL,
-                        help='SpeechBrain model name')
-    parser.add_argument('--data-root', type=str, default='/root/autodl-tmp/vox2_preprocessed',
+    parser.add_argument('--model', type=str, default='pretrained_models/speechbrain_spkrec-ecapa-voxceleb',
+                        help='SpeechBrain model path (local or HuggingFace)')
+    parser.add_argument('--data-root', type=str, default='/root/autodl-tmp/vox2_preprocessed_100',
                         help='Data root directory')
     parser.add_argument('--output-dir', type=str, default=SPEECH_EMB_DIR,
                         help='Output directory for embeddings')
@@ -70,10 +70,18 @@ def main():
 
     # 加载模型
     print(f"\n[1] Loading model: {args.model}")
-    model = SpeakerRecognition.from_hparams(
-        source=args.model,
-        savedir=f"pretrained_models/{args.model.replace('/', '_')}"
-    )
+    if os.path.exists(args.model):
+        # 本地模型
+        model = SpeakerRecognition.from_hparams(
+            source=args.model,
+            savedir=args.model
+        )
+    else:
+        # HuggingFace 模型
+        model = SpeakerRecognition.from_hparams(
+            source=args.model,
+            savedir=f"pretrained_models/{args.model.replace('/', '_')}"
+        )
     model.eval()
 
     # 获取 embedding 维度
