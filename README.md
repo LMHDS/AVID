@@ -1,114 +1,223 @@
-# AVID - Audio-Visual Identity Verification
+# AVID-Fusion: Robust Multimodal Video Identity Verification with Audio-Visual Consistency Gating
 
-多模态说话人验证 Baseline，融合 Speech 和 Face 模态进行身份验证。
+A Quality-Guided Mixture-of-Experts (MoE) framework for multimodal speaker verification, featuring a two-layer defense architecture with Audio-Visual (AV) consistency gating for DeepFake detection.
 
-## 项目结构
+## Overview
+
+This project implements a robust multimodal identity verification system that:
+
+1. **Fuses Face and Voice modalities** using a quality-adaptive MoE framework
+2. **Detects manipulated videos** via AV consistency (lip-sync) analysis
+3. **Provides security guarantees** against Cross-Segment Splicing attacks where both Face and Voice belong to the same person
+
+### Key Contributions
+
+- **Quality-Guided MoE Fusion**: Dynamically adjusts expert weights based on embedding quality signals
+- **AV Consistency Defense**: Two-layer architecture (AV rejection + MoE fusion) for DeepFake protection
+- **Cross-Segment Splicing Attack Validation**: Novel attack scenario proving AV's unique value
+
+## Project Structure
 
 ```
 AVID/
-├── config.py                    # 配置参数
-├── utils.py                     # 工具函数 (EER, AUC, 绘图)
-├── build_pairs.py               # 构建 verification pairs
-├── extract_speech_embeddings.py # 提取 speech embedding
-├── extract_face_embeddings.py   # 提取 face embedding
-├── evaluate_verification.py     # Baseline 评估 (加权融合)
-├── moe_fusion.py                # MoE 融合评估
-├── run_all.py                   # 一键运行
+├── config.py                         # Configuration parameters
+├── utils.py                          # Utilities (EER, AUC, metrics)
+├── build_pairs.py                    # Build verification pairs
+├── extract_speech_embeddings.py      # Extract speaker embeddings
+├── extract_face_embeddings.py        # Extract face embeddings
+├── extract_syncnet_scores.py         # Extract AV consistency scores
+├── moe_fusion.py                     # MoE fusion core implementation
+├── run_avid_fusion_final.py          # Complete AVID-Fusion experiment
+├── run_cross_segment_splicing_attack.py  # Attack validation experiment
+├── presentation_slides.md            # Presentation documentation
 └── README.md
 ```
 
-## 依赖
+## Dependencies
 
 ```bash
-pip install torch torchaudio speechbrain insightface opencv-python numpy scipy scikit-learn matplotlib tqdm
+pip install torch torchaudio speechbrain insightface onnxruntime opencv-python \
+            numpy scipy scikit-learn matplotlib tqdm
 ```
 
-## 数据集
+## Dataset
 
-使用 VoxCeleb2 预处理子集：
+### VoxCeleb2 Subset (100 Speakers)
 
-| 项目 | 详情 |
-|------|------|
-| **Speakers** | 100 (Train: 70, Val: 10, Test: 20) |
-| **每Speaker Segments** | ≤50 (均衡化) |
-| **数据格式** | 16kHz audio + 112x112 face video |
+| Item | Details |
+|------|---------|
+| **Total Speakers** | 100 |
+| **Train Speakers** | 70 (disjoint from test) |
+| **Val Speakers** | 10 |
+| **Test Speakers** | 20 |
+| **Segments per Speaker** | ≤50 (balanced) |
+| **Audio Format** | 16kHz mono FLAC |
+| **Video Format** | 112×112 face crops |
 
-数据目录结构：
+### Speaker-Level Split
+
+The dataset is split at the **speaker level**, ensuring:
+- Test speakers are **never seen during training** (open-set verification)
+- No segment overlap between train/val/test sets
+
+```
+speaker_split.txt:
+  Train: id00070, id00069, ... (70 speakers)
+  Val:   id00012, id00169, ... (10 speakers)
+  Test:  id00098, id00053, ... (20 speakers)
+```
+
+### Data Directory Structure
+
 ```
 data/
-├── manifest.csv
-├── audio/{speaker}/{video}/{segment}.flac
-└── faces/{speaker}/{video}/{segment}.mp4
+├── manifest.csv                      # Segment metadata
+├── audio/{speaker_id}/{video_id}/{segment}.flac
+├── faces/{speaker_id}/{video_id}/{segment}.mp4
+└── lips/{speaker_id}/{video_id}/{segment}.mp4
 ```
 
-## 使用方法
+## Pretrained Models
 
-### 预处理 (100 speakers)
+| Modality | Model | Embedding Dim | Training Data |
+|----------|-------|---------------|---------------|
+| **Speech** | SpeechBrain ECAPA-TDNN (`spkrec-ecapa-voxceleb`) | 192 | VoxCeleb |
+| **Face** | InsightFace ArcFace (`w600k_r50`) | 512 | WebFace600K |
+| **AV Consistency** | SyncNet (lip-sync detection) | Score only | LRS2 |
+
+All models are **frozen during fusion training** - only the MoE gating network is trained.
+
+## Usage
+
+### 1. Data Preprocessing
 
 ```bash
-cd /root/autodl-tmp/auto_avsr/preparation
+# Preprocess VoxCeleb2 (requires original VoxCeleb2 data)
 python preprocess_vox2_multimodal.py \
-    --vid-dir /root/autodl-tmp/voxceleb2_hf/dev/mp4 \
-    --aud-dir /root/autodl-tmp/vox2_audio_flac \
-    --output-dir /root/autodl-tmp/vox2_preprocessed_100 \
+    --vid-dir /path/to/voxceleb2/mp4 \
+    --aud-dir /path/to/voxceleb2/audio \
+    --output-dir /path/to/output \
     --speaker-list vox_subset_100.id \
-    --max-segments-per-speaker 50 \
-    --detector mediapipe \
-    --resume
+    --max-segments-per-speaker 50
 ```
 
-### Baseline 流程
+### 2. Extract Embeddings
 
 ```bash
-cd /root/autodl-tmp/AVID
+cd AVID
+
+# Build verification pairs
 python build_pairs.py
+
+# Extract embeddings (models will be downloaded automatically)
 python extract_speech_embeddings.py
 python extract_face_embeddings.py
-python evaluate_verification.py --split test
+python extract_syncnet_scores.py
 ```
 
-### MoE 融合
+### 3. Run MoE Fusion
 
 ```bash
-python moe_fusion.py --split test --epochs 50
+# Train and evaluate MoE fusion
+python moe_fusion.py --epochs 50
+
+# Run complete AVID-Fusion experiment with AV defense
+python run_avid_fusion_final.py
+
+# Run Cross-Segment Splicing Attack validation
+python run_cross_segment_splicing_attack.py
 ```
 
-## 模型
+## Fusion Architecture
 
-| 模态 | 模型 | Embedding 维度 |
-|------|------|----------------|
-| Speech | SpeechBrain ECAPA-TDNN | 192 |
-| Face | InsightFace ArcFace | 512 |
-
-## 融合策略
-
-### Baseline: Score-level Weighted Fusion
+### Two-Layer Defense
 
 ```
-fusion_score = α × speech_score + (1 - α) × face_score
+Layer 1: AV Consistency Check
+    └── If AV score < threshold → Hard rejection (security layer)
+    
+Layer 2: MoE Fusion
+    ├── FaceExpert: sim_f → score_f
+    ├── VoiceExpert: sim_s → score_s
+    ├── MultimodalExpert: [sim_f, sim_s] → score_m
+    └── Gating Network: [q_f, q_s, sim_f, sim_s] → [w_f, w_s, w_m]
+    
+    Final Score = w_f × score_f + w_s × score_s + w_m × score_m
 ```
 
-### MoE: Quality-Guided Mixture-of-Experts
+### Quality Signals
 
-- **FaceExpert**: 只用人脸相似度
-- **VoiceExpert**: 只用声纹相似度
-- **MultimodalExpert**: 人脸 + 声纹相似度
-- **Gating Network**: 根据质量信号决定 Expert 权重
+Quality is derived from embedding norms (no additional models needed):
 
-输入特征：
-- `q_f`: 人脸质量 (embedding 范数)
-- `q_s`: 声纹质量 (embedding 范数)
-- `c`: AV 一致性 (暂用 mock=1.0)
-- `sim_f`, `sim_s`: 相似度分数
+```python
+q_f = min(||e_f1||, ||e_f2||)  # Face quality
+q_s = min(||e_s1||, ||e_s2||)  # Voice quality
+```
 
-## 之前实验结果 (20 speakers)
+### Two-Stage Training
 
-| 模态 | Val EER | Val AUC | Test EER | Test AUC |
-|------|---------|---------|----------|----------|
-| Speech-only | 6.67% | 0.9900 | 5.33% | 0.9783 |
-| Face-only | 4.00% | 0.9925 | 7.33% | 0.9645 |
-| **Fusion** | **1.33%** | **0.9979** | **2.67%** | **0.9948** |
+1. **Stage 1**: Train expert networks with fixed equal weights
+2. **Stage 2**: Train gating network with frozen experts
+
+## Results
+
+### Normal Verification Performance
+
+| Method | EER (%) | AUC |
+|--------|---------|-----|
+| Speech Only | 7.67 | 0.9718 |
+| Face Only | 12.00 | 0.9508 |
+| Weighted (α=0.7) | 4.50 | 0.9899 |
+| MoE | 7.67 | 0.9718 |
+| AVID-Fusion | - | - |
+
+### Cross-Segment Splicing Attack (Key Finding)
+
+**Attack Construction:**
+```
+enrollment:  Speaker A's video segment_1 (Face_1 + Voice_1)
+verification: Speaker A's Face_1 + Speaker A's Voice_2 (spliced)
+              ↑ Face same person, Voice same person, but AV mismatch!
+```
+
+**Attack Features:**
+| Feature | Value | Interpretation |
+|---------|-------|----------------|
+| sim_f | 1.00 | Same face segment = perfect match |
+| sim_s | 0.48 | Same person's voice = high score |
+| AV | 0.12 | Audio-video mismatch ← **KEY** |
+
+**Defense Results (100 Attack Samples):**
+
+| Method | Accept Rate | Can Detect? |
+|--------|-------------|-------------|
+| Speech Only | 50% | ✗ Voice is same person |
+| Face Only | 100% | ✗ Face is same segment (perfect match) |
+| Weighted | 84% | ✗ Both scores high |
+| MoE | 87% | ✗ Fusion gives high score |
+| **AVID-Fusion** | **0%** | **✓ AV rejects ALL 100 attacks** |
+
+### Key Finding
+
+> **AV Consistency is the ONLY defense against Cross-Segment Splicing attacks** when both Face and Voice belong to the same person but from mismatched segments.
+
+## Why AV Doesn't Help on Normal Data
+
+On normal verification pairs:
+- Positive pairs: Face and Voice are internally consistent (same video)
+- Negative pairs: Face and Voice are also internally consistent (different videos, but each video has matching audio)
+
+AV measures **internal consistency**, not **identity matching**. Therefore:
+- AV scores are similar for both positive and negative pairs (~0.33)
+- AV cannot distinguish identity, but can detect **manipulation**
 
 ## License
 
 MIT
+
+## References
+
+- SpeechBrain: https://speechbrain.github.io/
+- InsightFace: https://github.com/deepinsight/insightface
+- SyncNet: https://github.com/joonson/syncnet_python
+- VoxCeleb2: https://www.robots.ox.ac.uk/~vgg/data/voxceleb/
